@@ -672,10 +672,27 @@ export function createHandler(rooms = new Rooms()) {
   };
 }
 
-export function startServer({host = '127.0.0.1', port = 8793, rooms = new Rooms()} = {}) {
+export function startServer({host = '127.0.0.1', port = 8793, rooms = new Rooms(), fallbackPort = false} = {}) {
   const server = createServer({requestTimeout: 70_000, headersTimeout: 10_000}, createHandler(rooms));
   server.rooms = rooms;
-  return new Promise(resolve => server.listen(port, host, () => resolve(server)));
+  // Keep a stable browser origin when the default port is busy on every launch.
+  return new Promise((resolve, reject) => {
+    let candidate = port;
+    function onError(error) {
+      if (!fallbackPort || error.code !== 'EADDRINUSE' || !candidate) {
+        reject(error);
+        return;
+      }
+      candidate = candidate < Math.min(port + 10, 65535) ? candidate + 1 : 0;
+      server.listen(candidate, host);
+    }
+    server.on('error', onError);
+    server.once('listening', () => {
+      server.off('error', onError);
+      resolve(server);
+    });
+    server.listen(candidate, host);
+  });
 }
 
 /** 回调：LAKE_DEEDS_NOTIFY_URL 有值就把事件 POST 过去，可用 LAKE_DEEDS_NOTIFY_TOKEN 设置请求头。不重试。 */
@@ -707,9 +724,13 @@ export function roomsFromEnv(env = process.env) {
 if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
   const args = process.argv.slice(2);
   const option = (flag, fallback) => { const i = args.indexOf(flag); return i >= 0 ? args[i + 1] : fallback; };
-  const server = await startServer({host: option('--host', '127.0.0.1'), port: Number(option('--port', 8793)), rooms: roomsFromEnv()});
+  const port = Number(option('--port', 8793));
+  const server = await startServer({host: option('--host', '127.0.0.1'), port, rooms: roomsFromEnv(), fallbackPort: true});
   const address = server.address();
-  console.log(`雪湖地契房间服务 http://${address.address}:${address.port}`);
+  if (port && port !== address.port) console.log(`端口 ${port} 已占用，改用 ${address.port}。`);
+  const host = address.family === 'IPv6' ? `[${address.address}]` : address.address;
+  console.log(`雪湖地契 · 浏览器打开 http://${host}:${address.port}/`);
+  console.log('按 Ctrl+C 停止服务。');
   const stop = () => server.close(() => process.exit(0));
   process.on('SIGTERM', stop);
   process.on('SIGINT', stop);

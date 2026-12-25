@@ -287,3 +287,18 @@ test('命令行：result / ranking / replay', async () => {
     assert.match(lines.at(-1), new RegExp(`^第 3/${total} 步`));
   }, new Rooms());
 });
+
+test('one-click start can switch ports without disturbing the existing listener', async t => {
+  const first = await startServer({port: 0});
+  t.after(() => first.close());
+  const port = first.address().port;
+  await assert.rejects(startServer({port}), {code: 'EADDRINUSE'});
+  const second = await startServer({port, fallbackPort: true});
+  t.after(() => second.close());
+  assert.notEqual(second.address().port, port);
+  for (const server of [first, second]) {
+    const base = 'http://127.0.0.1:' + server.address().port;
+    assert.deepEqual(await (await fetch(base + '/health')).json(), {ok: true});
+    assert.match(await (await fetch(base)).text(), /<title>雪湖地契<\/title>/);
+  }
+});
