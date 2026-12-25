@@ -1135,8 +1135,15 @@ async function render(data) {
   curMap = view?.map ?? room.map ?? 'fixed';
   curWords = view?.places?.words ?? null;
   const colorOf = id => COLORS[room.seats.findIndex(s => s.id === id) % COLORS.length];
-  // 棋子：六个围巾颜色不同的小雪人，顺序和 COLORS 一样（红蓝黄紫绿粉）
-  const snowman = (p, extra = '') => `<span class="piece${extra}" title="${escapeHtml(p.name)}${p.rest ? '（歇着）' : ''}">${img(`token-${room.seats.findIndex(s => s.id === p.id) % 6}`)}</span>`;
+  // 棋子：和玩家列表同一张头像、同一种颜色的圈；自己的更大，顶着「我」，轮到谁谁会跳
+  const snowman = (p, extra = '') => {
+    const mineClass = seat?.playerId === p.id ? ' mine' : '';
+    const turnClass = view?.turn === p.id && room.status === 'running' ? ' turn' : '';
+    const face = p.role && ROLE_ICON[p.role] ? ROLE_ICON[p.role] : img(`token-${room.seats.findIndex(s => s.id === p.id) % 6}`);
+    return `<span class="piece${mineClass}${turnClass}${extra}" style="--c:${colorOf(p.id)}" title="${escapeHtml(p.name)}${p.rest ? '（歇着）' : ''}">${face}${mineClass ? '<b class="me-tag">我</b>' : ''}</span>`;
+  };
+  const boardCells = view?.board ?? meta.board;
+  const whereIs = p => p.lane ? `${meta.lanes?.[p.lane.fork]?.cells?.[p.lane.step - 1] ?? '小路'}（小路）` : boardCells[p.pos]?.name ?? '';
   $('room-title').textContent = `房间 ${room.id}`;
   $('room-status').textContent = {lobby: `等人入座（空 ${room.openSeats.length}）`, running: `第 ${room.round}/${room.maxRounds} 轮`, finished: '已结束', cancelled: '已解散'}[room.status];
 
@@ -1193,12 +1200,14 @@ async function render(data) {
       .map(p => snowman(p, p.rest ? ' resting' : '')).join('');
     const race = (view?.mode ?? room.mode) === 'race';
     if (race && meta.forks?.includes(pos)) div.classList.add('fork');
+    // 棋子站在格子靠湖的那一边，尖角指着自己那格，不挡租金和地名；四角和岔路口留在格子里
+    const side = corner || (race && meta.forks?.includes(pos)) ? '' : c === 1 ? ' from-left' : c === 7 ? ' from-right' : r === 1 ? ' from-top' : ' from-bottom';
     const forkMark = race && meta.forks?.includes(pos) ? '<span class="fork-mark">⤵</span>' : '';
     div.innerHTML = art
-      ? `${cell.kind === 'lot' ? `<span class="pill">${view?.owners?.[pos] ? `租${view.rents?.[pos] ?? ''}` : cell.price}</span>` : ''}${lights}${frozen}<span class="tokens">${tokens}</span>`
+      ? `${cell.kind === 'lot' ? `<span class="pill">${view?.owners?.[pos] ? `租${view.rents?.[pos] ?? ''}` : cell.price}</span>` : ''}${lights}${frozen}<span class="tokens${side}">${tokens}</span>`
       : cell.kind === 'lot'
-      ? `${band}<span class="name">${cell.name}</span><span class="foot">${price}${lights}${frozen}${forkMark}</span><span class="tokens">${tokens}</span>`
-      : `${icon}<span class="name">${cell.name}</span>${forkMark}<span class="tokens">${tokens}</span>`;
+      ? `${band}<span class="name">${cell.name}</span><span class="foot">${price}${lights}${frozen}${forkMark}</span><span class="tokens${side}">${tokens}</span>`
+      : `${icon}<span class="name">${cell.name}</span>${forkMark}<span class="tokens${side}">${tokens}</span>`;
     board.append(div);
   });
   // 樱花图的名牌是空的：按量好的位置把名字叠上去，正好盖住画里的名牌
@@ -1267,13 +1276,29 @@ async function render(data) {
     const kind = s?.kind === 'bot' ? '机器人' : s?.kind === 'human' ? '真人' : s?.kind === 'ai' ? 'AI' : '';
     const sub = [kind, p.role && meta.roles?.[p.role] ? roleDisplayLabel(meta.roles[p.role], p.role) : '',
       p.buff && view && p.buff.until > view.round ? (p.buff.id === 'luck' ? '福灵跟着' : '霜灵跟着') : '',
-      p.rest ? `歇到第 ${p.rest} 轮` : '', p.lane ? '在小路上' : '', s?.afk ? '托管' : ''].filter(Boolean).join(' · ');
+      p.rest ? `歇到第 ${p.rest} 轮` : '', s?.afk ? '托管' : ''].filter(Boolean).join(' · ');
     const stamps = view?.mode === 'race' ? ` <span class="stamps">${img('stamp').repeat(p.hearts || 0)}${img('stamp', 'dim').repeat(Math.max(0, view.goal - (p.hearts || 0)))}</span>` : '';
     const items = Object.entries(p.items || {}).filter(([, n]) => n > 0).map(([id, n]) => itemChip(id, n)).join('');
     const money = p.cash === null || p.cash === undefined ? '' : `<b>${p.cash}</b><small>身家 ${p.worth}</small>`;
     li.innerHTML = `<span class="pavatar" style="--c:${colorOf(p.id)}">${p.role ? ROLE_ICON[p.role] : img(`token-${room.seats.findIndex(x => x.id === p.id) % 6}`)}${p.role ? `<span class="mini">${img(`token-${room.seats.findIndex(x => x.id === p.id) % 6}`)}</span>` : ''}</span>`
-      + `<span class="who"><span class="pname">${escapeHtml(p.name)}${seat?.playerId === p.id ? '（我）' : ''}${stamps}</span><span class="sub">${escapeHtml(themed(sub))}</span></span>`
+      + `<span class="who"><span class="pname">${escapeHtml(p.name)}${seat?.playerId === p.id ? '（我）' : ''}${stamps}</span><span class="sub">${escapeHtml(themed(sub))}</span>${view && !p.out ? `<span class="at">📍${escapeHtml(whereIs(p))}</span>` : ''}</span>`
       + `<span class="meta">${money}</span>${items ? `<span class="chips">${items}</span>` : ''}`;
+    if (view && !p.out) {
+      // 点一下玩家，棋盘上那一格闪几下
+      li.classList.add('locate');
+      li.style.setProperty('--c', colorOf(p.id));
+      li.onclick = event => {
+        if (event.target.closest('button, a')) return;
+        const cell = board.querySelector(p.lane ? `[data-lane="${p.lane.fork}:${p.lane.step}"]` : `[data-pos="${p.pos}"]`);
+        if (!cell) return;
+        cell.style.setProperty('--ping', colorOf(p.id));
+        cell.classList.remove('ping');
+        void cell.offsetWidth;
+        cell.classList.add('ping');
+        board.scrollIntoView({block: 'nearest', behavior: 'smooth'});
+        setTimeout(() => cell.classList.remove('ping'), 2400);
+      };
+    }
     players.append(li);
   }
 
