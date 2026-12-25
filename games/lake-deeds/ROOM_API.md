@@ -73,7 +73,7 @@ POST 体是 UTF-8 JSON 对象（最大 16 KB）。错误一律 `{error}`，跟�
 - `requestId` 每次新起一个；网络重试用同一个，不会走两次。
 - `wait` 的 `reason`：`your_turn`、`step`（带 after 且局面往前走了）、`finished`、`cancelled`、`timeout`（再挂一次）。
 
-`Room`：`{id, status, maxRounds, allRoles, autoStart, missesBeforeAfk, aiTimeoutSec, seats:[{id, kind:"open"|"ai"|"human"|"bot", name, bot?, afk?}], openSeats, round, step, phase, waitingFor, deadlineAt, winner, createdAt, startedAt, closedAt}`。
+`Room`：`{id, status, maxRounds, allRoles, autoStart, botSpeed, missesBeforeAfk, aiTimeoutSec, seats:[{id, kind:"open"|"ai"|"human"|"bot", name, bot?, afk?}], openSeats, round, step, phase, waitingFor, deadlineAt, winner, createdAt, startedAt, closedAt}`。
 公开接口不带任何凭证。房间最多 32 间（`LAKE_DEEDS_MAX_ROOMS`），满了先清最早结束的；大厅 30 分钟（`LAKE_DEEDS_LOBBY_TTL_MINUTES`）没人动就解散。
 
 ## 结算
