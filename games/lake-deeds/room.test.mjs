@@ -302,3 +302,43 @@ test('one-click start can switch ports without disturbing the existing listener'
     assert.match(await (await fetch(base)).text(), /<title>雪湖地契<\/title>/);
   }
 });
+
+test('live speed belongs to the host of a running bot table and preserves replay', async () => {
+  await withServer(async ({call, rooms}) => {
+    const {body: {room, hostToken}} = await call('POST', '/rooms', {
+      seats: 2, bots: ['steady', 'random'], maxRounds: 2, seed: 13, botDelayMs: 360,
+    });
+    const url = '/rooms/' + room.id;
+    const speed = (speed, token = hostToken) => call('POST', url + '/speed', {hostToken: token, speed});
+    assert.equal(room.botSpeed, 1);
+    assert.equal((await speed(6, 'other')).status, 403);
+    assert.equal((await speed(0)).status, 400);
+    assert.equal((await speed(6)).body.botSpeed, 6);
+    const timer = rooms.get(room.id).timer;
+    await speed(6);
+    assert.equal(rooms.get(room.id).timer, timer);
+    assert.equal((await speed(1)).body.botSpeed, 1);
+    await speed(6);
+    let current = room;
+    while (current.status === 'running') {
+      const result = await call('GET', url + '/watch?after=' + current.step);
+      current = result.body.room;
+      assert.equal(current.botSpeed, 6);
+    }
+    assert.equal(current.status, 'finished');
+    assert.equal((await speed(1)).status, 409);
+    const {body: {total}} = await call('GET', url + '/replay');
+    const {body: replay} = await call('GET', url + '/replay?at=' + total);
+    assert.equal(replay.view.step, current.step);
+    assert.deepEqual(replay.view.ranking, (await call('GET', url)).body.view.ranking);
+  });
+});
+
+test('a mixed table cannot accelerate other players', async () => {
+  await withServer(async ({call}) => {
+    const {body: {room, hostToken}} = await call('POST', '/rooms', {seats: 2, bots: ['steady']});
+    const url = '/rooms/' + room.id;
+    await call('POST', url + '/join', {name: 'Guest', kind: 'human'});
+    assert.equal((await call('POST', url + '/speed', {hostToken, speed: 6})).status, 409);
+  });
+});

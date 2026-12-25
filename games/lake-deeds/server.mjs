@@ -122,6 +122,7 @@ export class Rooms {
       autoStart: body.autoStart !== false,
       aiTimeoutMs: intIn(body.aiTimeoutSec, 10, 900, 120, 'aiTimeoutSec') * 1000,
       humanTimeoutMs: intIn(body.humanTimeoutSec, 30, 3600, 600, 'humanTimeoutSec') * 1000,
+      botSpeed: 1,
       botDelayMs: intIn(body.botDelayMs, 0, 5000, 900, 'botDelayMs'),
       missesBeforeAfk: intIn(body.missesBeforeAfk, 1, 5, AFK_AFTER, 'missesBeforeAfk'),
       actions: [], config: null, settlement: null, lastWaitKey: null, closeReason: null,
@@ -242,6 +243,19 @@ export class Rooms {
     room.botRandomState = (Number.isSafeInteger(room.seed) ? room.seed : room.seed.length * 7919) >>> 0;
     this.afterChange(room);
     return {room: this.summary(room)};
+  }
+
+  setSpeed(room, {hostToken, speed}) {
+    if (!sameToken(hostToken, room.hostToken)) throw new HttpError(403, '只有房主能调速');
+    if (room.status !== 'running' || !room.seats.every(s => s.kind === 'bot')) {
+      throw new HttpError(409, '只能给进行中的全机器人桌调速');
+    }
+    if (![1, 6].includes(speed)) throw new HttpError(400, '速度可选 1 或 6');
+    if (room.botSpeed !== speed) {
+      room.botSpeed = speed;
+      this.afterChange(room); // 取消当前定时器，按新速度等待同一步
+    }
+    return {botSpeed: room.botSpeed};
   }
 
   cancel(room, hostToken) {
@@ -429,7 +443,7 @@ export class Rooms {
     }
     const seat = room.seats.find(s => s.id === current(game).id);
     if (seat.kind === 'bot' || seat.afk) {
-      const delay = seat.kind === 'bot' ? room.botDelayMs : Math.min(room.botDelayMs, 300);
+      const delay = seat.kind === 'bot' ? room.botDelayMs / room.botSpeed : Math.min(room.botDelayMs, 300);
       const run = () => {
         room.timer = null;
         if (room.status !== 'running' || current(game).id !== seat.id) return;
@@ -504,7 +518,7 @@ export class Rooms {
   summary(room) {
     const game = room.game;
     return {
-      id: room.id, status: room.status, allRoles: room.allRoles, maxRounds: room.maxRounds, autoStart: room.autoStart, missesBeforeAfk: room.missesBeforeAfk, aiTimeoutSec: room.aiTimeoutMs / 1000,
+      id: room.id, status: room.status, botSpeed: room.botSpeed, allRoles: room.allRoles, maxRounds: room.maxRounds, autoStart: room.autoStart, missesBeforeAfk: room.missesBeforeAfk, aiTimeoutSec: room.aiTimeoutMs / 1000,
       map: room.map, mode: room.mode, goal: room.mode === 'race' ? room.goal : null, broke: room.broke ?? (room.mode === 'race' ? 'rest' : 'out'),
       seats: room.seats.map(s => ({id: s.id, kind: s.kind, name: s.name, bot: s.bot || undefined, afk: s.afk || undefined})),
       openSeats: room.seats.filter(s => s.kind === 'open').map(s => ({id: s.id})),
@@ -659,6 +673,7 @@ export function createHandler(rooms = new Rooms()) {
         if (verb === 'join') return send(response, 200, rooms.join(room, body));
         if (verb === 'leave') return send(response, 200, rooms.leave(room, body));
         if (verb === 'start') return send(response, 200, rooms.start(room, body.hostToken, body.dropEmpty === true));
+        if (verb === 'speed') return send(response, 200, rooms.setSpeed(room, body));
         if (verb === 'cancel') return send(response, 200, rooms.cancel(room, body.hostToken));
         if (verb === 'act') return send(response, 200, rooms.act(room, body));
         if (verb === 'say') return send(response, 200, rooms.say(room, body));

@@ -1,4 +1,4 @@
-# 雪湖地契 · 房间接口 v1.3
+# 雪湖地契 · 房间接口 v1.4
 
 下文默认按单机雪花模式。若 `GET /board` 返回 `externalWallet:true`，建房、入座和收藏请求须由平台转发，扣款和发放见 [AISay 对接](AISAY.md)。
 
@@ -20,6 +20,7 @@ POST 体是 UTF-8 JSON 对象（最大 16 KB）。错误一律 `{error}`，跟�
 | `POST /rooms/:id/join` | `{name, playerKey?, kind?:"ai"\|"human", playerId?}` | `{room, playerId, token}` |
 | `POST /rooms/:id/leave` | `{playerId, token}` | `{room}`（只在开局前） |
 | `POST /rooms/:id/start` | `{hostToken, dropEmpty?}` | `{room}` |
+| `POST /rooms/:id/speed` | `{hostToken, speed:1或6}` | `{botSpeed}`，仅全机器人桌的房主可在进行中调速 |
 | `POST /rooms/:id/cancel` | `{hostToken}` | `{ok, roomId, status:"cancelled"}` |
 | `GET /rooms/:id/look?as=ID` | 头 `X-Seat-Token` 或 `&token=` | Look |
 | `GET /rooms/:id/wait?as=ID` | 同上，可选 `&after=STEP&timeoutMs=`（最长 55 秒，默认 25） | Look 加 `reason` |
@@ -49,7 +50,7 @@ POST 体是 UTF-8 JSON 对象（最大 16 KB）。错误一律 `{error}`，跟�
 - `aiTimeoutSec`（10–900，默认 120）、`humanTimeoutSec`（30–3600，默认 600）：轮到某人后多久替他走保守的一步。
   连着 `missesBeforeAfk`（1–5，默认 3）次超时转托管（机器人代打、不再等），他再出手就收回。
 - `mode` `classic`（默认）或 `race`；`goal` 抢湖心亭要盖几个章（1–4）；`broke` `rest`|`out`；`map` `fixed`（雪湖）|`random`|`sakura`。
-- `botDelayMs`（0–5000，默认 900）：机器人每步停一下，好让看的人跟得上。
+- `botDelayMs`（0–5000，默认 900）：机器人每步停一下，好让看的人跟得上。房间的 `botSpeed` 默认为 1。切到 6 倍速时，每步间隔为原来的六分之一，规则与录像不变。
 
 ## Look
 
