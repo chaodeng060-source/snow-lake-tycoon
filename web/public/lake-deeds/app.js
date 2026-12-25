@@ -1,4 +1,5 @@
 // 雪湖地契网页：大厅、看桌、人类入座出手。规则全在服务端，这里只画和转发。
+import {seating} from './lobby.js';
 import {
   PROFILE_KEY_STORAGE,
   clampRoleIndex,
@@ -946,30 +947,64 @@ function button(text, onClick, primary = false, iconHtml = '') {
   return b;
 }
 
-async function createRoom(join) {
-  if (join && !$('myname').value.trim()) return alertBox('请输入名字');
-  const bots = $('bots').value.split(/[,，\s]+/).filter(Boolean);
-  const seats = Number($('seats').value);
-  const mode = $('mode').value;
-  const body = {seats: join ? seats : Math.max(seats, bots.length || seats), maxRounds: Number($('rounds').value), mode, broke: $('broke').value, map: $('map').value};
-  if (mode === 'race') body.goal = Number($('goal').value);
-  if ($('allRoles')?.value === '1') body.allRoles = true;
-  body.bots = join ? bots : (bots.length ? bots : ['steady', 'greedy', 'random', 'steady', 'greedy', 'random'].slice(0, seats));
-  if (!join) body.seats = body.bots.length;
+const botPicks = [...document.querySelectorAll('#bot-picks .pick')];
+const chosenBots = () => botPicks.filter(b => b.classList.contains('on')).map(b => b.dataset.bot);
+
+function updateSetup() {
+  const kind = $('kind').value;
+  const count = chosenBots().length;
+  $('seats-row').classList.toggle('hidden', kind === 'solo');
+  $('name-row').classList.toggle('hidden', kind === 'watch');
+  $('lobby-error').classList.add('hidden');
+  $('bot-tip').textContent = {
+    solo: '选 1–3 位对手。稳稳留钱再买，贪贪见地就买，骰骰随机出手。',
+    watch: '按选中的策略轮流坐满，不选就混搭。开局后可切换 6 倍速。',
+    friends: '留空座给好友或外部 AI。对方从「房间」入座，坐满自动开局。',
+  }[kind];
+  $('create').textContent = {
+    solo: count ? `开始对局 · 我与 ${count} 位机器人` : '请选择对手',
+    watch: `开始观战 · ${$('seats').value} 位机器人`,
+    friends: '开桌并入座',
+  }[kind];
+  $('create').disabled = kind === 'solo' && !count;
+  for (const b of botPicks) b.setAttribute('aria-pressed', b.classList.contains('on'));
+}
+
+async function createRoom() {
+  const kind = $('kind').value;
+  if (kind !== 'watch' && !$('myname').value.trim()) {
+    $('myname').focus();
+    return alertBox('请输入名字');
+  }
+  $('create').disabled = true;
+  $('lobby-error').classList.add('hidden');
   try {
+    const body = seating(kind, Number($('seats').value), chosenBots());
+    Object.assign(body, {maxRounds: Number($('rounds').value), mode: $('mode').value,
+      broke: $('broke').value, map: $('map').value, allRoles: $('allRoles').value === '1'});
+    if (body.mode === 'race') body.goal = Number($('goal').value);
     const created = await api('/rooms', body);
     localStorage.setItem(`lake-deeds:host:${created.room.id}`, created.hostToken);
-    if (join) await joinRoom(created.room.id);
-    else openRoom(created.room.id);
+    if (kind === 'watch') openRoom(created.room.id);
+    else await joinRoom(created.room.id);
   } catch (error) {
     alertBox(error.message);
+  } finally {
+    $('create').disabled = false;
   }
 }
 
 async function joinRoom(id) {
   try {
     const name = $('myname').value.trim();
-    if (!name) return alertBox('请输入名字');
+    if (!name) {
+      if (roomId) closeRoom();
+      setSeg('kind', 'friends');
+      defaultBots('friends');
+      alertBox('先填写名字，再从「房间」里入座');
+      $('myname').focus();
+      return;
+    }
     const body = {name, kind: 'human'};
     const playerKey = getProfileKey();
     if (playerKey) body.playerKey = playerKey;
@@ -982,16 +1017,15 @@ async function joinRoom(id) {
 }
 
 function alertBox(message) {
-  const p = document.createElement('p');
-  p.className = 'error';
-  p.textContent = message;
-  $('lobby').querySelector('.card').append(p);
-  setTimeout(() => p.remove(), 5000);
+  closeRooms();
+  $('lobby-error').textContent = message;
+  $('lobby-error').classList.remove('hidden');
 }
 
 // ---- 桌面 ----
 function openRoom(id) {
   roomId = id;
+  $('speed').classList.add('hidden');
   closeRooms();
   history.replaceState(null, '', `#${id}`);
   $('lobby').classList.add('hidden');
@@ -1105,6 +1139,25 @@ async function render(data) {
   const snowman = (p, extra = '') => `<span class="piece${extra}" title="${escapeHtml(p.name)}${p.rest ? '（歇着）' : ''}">${img(`token-${room.seats.findIndex(s => s.id === p.id) % 6}`)}</span>`;
   $('room-title').textContent = `房间 ${room.id}`;
   $('room-status').textContent = {lobby: `等人入座（空 ${room.openSeats.length}）`, running: `第 ${room.round}/${room.maxRounds} 轮`, finished: '已结束', cancelled: '已解散'}[room.status];
+
+  const speed = $('speed');
+  const host = localStorage.getItem(`lake-deeds:host:${room.id}`);
+  const botTable = !replay && room.status === 'running' && room.seats.every(s => s.kind === 'bot');
+  speed.classList.toggle('hidden', !botTable || !host);
+  if (botTable) {
+    $('room-status').textContent += ` · ${room.botSpeed}×`;
+    speed.textContent = room.botSpeed === 6 ? '恢复 1×' : '快进 ×6';
+    speed.onclick = async () => {
+      speed.disabled = true;
+      try {
+        await api(`/rooms/${room.id}/speed`, {hostToken: host, speed: room.botSpeed === 6 ? 1 : 6});
+      } catch (error) {
+        if (roomId === room.id) $('turn-box').append(Object.assign(document.createElement('div'), {className:'error', textContent:error.message}));
+      } finally {
+        speed.disabled = false;
+      }
+    };
+  }
 
   // 棋盘
   const board = $('board');
@@ -1274,7 +1327,6 @@ async function render(data) {
   } else if (room.status === 'cancelled') {
     box.innerHTML = '<div class="hint">房间解散了</div>';
   } else if (room.status === 'lobby') {
-    const host = localStorage.getItem(`lake-deeds:host:${room.id}`);
     box.innerHTML = `<div class="hint">等人入座。房间号 <b>${room.id}</b>，跟 AI 说「来雪湖地契 ${room.id} 入座」。</div>`;
     if (host && room.seats.filter(s => s.kind !== 'open').length >= 2) {
       box.append(button('不等了，现在开', async () => {
@@ -1284,8 +1336,9 @@ async function render(data) {
     if (!seat && room.openSeats.length) box.append(button('我也坐下', () => joinRoom(room.id), true));
   } else if (seat && view.turn === seat.playerId) {
     const look = await api(`/rooms/${room.id}/look?as=${seat.playerId}`);
-    box.innerHTML = `<div class="hint">${escapeHtml(look.hint)}</div>`;
     const isRolePick = look.legal.length > 0 && look.legal.every(o => o.action.startsWith('role:'));
+    const prompt = isRolePick ? '选一位角色，陪你走完这局' : '轮到你了，点选下一步';
+    box.innerHTML = `<div class="hint">${prompt}</div>`;
     if (isRolePick) box.classList.add('role-pick');
     const actions = document.createElement('div');
     actions.className = 'actions';
@@ -1309,9 +1362,19 @@ async function render(data) {
   } else {
     const who = view.players.find(p => p.id === view.turn);
     const deadline = room.deadlineAt ? `，最多等到 ${new Date(room.deadlineAt).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'})}` : '';
-    box.innerHTML = `<div class="hint">现在是 ${escapeHtml(who?.name ?? '')} 在想${deadline}</div>`;
+    const hint = botTable ? `观战中 · 轮到 ${escapeHtml(who?.name)}` : `现在是 ${escapeHtml(who?.name ?? '')} 在想${deadline}`;
+    box.innerHTML = `<div class="hint">${hint}</div>`;
+    if (botTable) {
+      const recent = view.log.slice(-2).reverse().map(e => escapeHtml(e.text));
+      box.insertAdjacentHTML('beforeend', `<div class="bot-recent">${recent.join('<br>')}</div>`);
+    }
   }
-  fxUpdate(room, view, chat);
+  if (room.status === 'finished') {
+    fxQueue = [];
+    for (const el of $('fx').querySelectorAll('.dm, .roll-fx, .season-fx')) el.remove();
+  } else {
+    fxUpdate(room, view, chat);
+  }
   lastView = view;
   lastRoom = room;
 }
@@ -1370,9 +1433,9 @@ function fxUpdate(room, view, chat) {
     if (season && view.round <= 1) fxPush('season', season);
     return;
   }
-  if (season && season.id !== fxSeen.season) fxPush('season', season);
+  if (season && season.id !== fxSeen.season && (replay || room.botSpeed === 1)) fxPush('season', season);
   fxSeen.season = season?.id ?? null;
-  if (rollKey && rollKey !== fxSeen.roll) {
+  if (rollKey && rollKey !== fxSeen.roll && (replay || room.botSpeed === 1)) {
     const who = view.players.find(p => p.id === lastRoll.player);
     fxPush('roll', {roll: lastRoll.roll, name: who?.name ?? ''});
   }
@@ -1397,24 +1460,31 @@ function escapeHtml(text) {
   return String(text ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 }
 
-$('create-join').onclick = () => createRoom(true);
-$('create-watch').onclick = () => createRoom(false);
+$('create').onclick = createRoom;
 $('refresh').onclick = loadRooms;
-// 机器人补位：点一下选上或取消，结果写进隐藏的 #bots
-const syncBots = () => { $('bots').value = [...document.querySelectorAll('#bot-picks .pick.on')].map(b => b.dataset.bot).join(','); };
-for (const b of document.querySelectorAll('#bot-picks .pick')) {
-  b.classList.toggle('on', $('bots').value.split(',').includes(b.dataset.bot));
-  b.onclick = () => { b.classList.toggle('on'); syncBots(); };
+function defaultBots(kind) {
+  for (const b of botPicks) b.classList.toggle('on', kind === 'solo' && b.dataset.bot === 'steady');
+  updateSetup();
 }
+for (const b of botPicks) {
+  b.onclick = () => { b.classList.toggle('on'); updateSetup(); };
+}
+defaultBots($('kind').value);
 // 分段按钮：点一下写进同名的隐藏输入
 function setSeg(id, value) {
   $(id).value = value;
-  for (const b of document.querySelectorAll(`.seg[data-for="${id}"] button`)) b.classList.toggle('on', b.dataset.v === value);
+  for (const b of document.querySelectorAll(`.seg[data-for="${id}"] button`)) {
+    b.classList.toggle('on', b.dataset.v === value);
+    b.setAttribute('aria-pressed', b.dataset.v === value);
+  }
 }
 for (const b of document.querySelectorAll('.seg[data-for] button')) {
+  b.setAttribute('aria-pressed', b.classList.contains('on'));
   b.onclick = () => {
     const id = b.closest('.seg').dataset.for;
     setSeg(id, b.dataset.v);
+    if (id === 'kind') defaultBots(b.dataset.v);
+    if (id === 'seats') updateSetup();
     if (id === 'map') document.body.classList.toggle('sakura-lobby', b.dataset.v === 'sakura');
     if (id === 'mode') {
       const race = b.dataset.v === 'race';

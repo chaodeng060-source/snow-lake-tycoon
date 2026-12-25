@@ -31,28 +31,32 @@
     </div>
 
     <div class="card form-card">
+      <div class="seg play-kind" data-for="kind" role="group" aria-label="对局类型">
+        <button type="button" data-v="solo" class="on">人机对局</button>
+        <button type="button" data-v="watch">机机对局</button>
+        <button type="button" data-v="friends">好友同桌</button>
+      </div>
+      <input type="hidden" id="kind" value="solo">
       <div class="form">
         <div class="srow"><span class="flabel">玩法</span><div class="seg" data-for="mode"><button type="button" data-v="classic" class="on">经典比身家</button><button type="button" data-v="race">抢湖心亭</button></div></div>
         <div class="srow" id="rounds-row"><span class="flabel">回合</span><div class="seg" data-for="rounds"><button type="button" data-v="12">12</button><button type="button" data-v="20">20</button><button type="button" data-v="30" class="on">30</button><button type="button" data-v="50">50</button></div></div>
         <div class="srow hidden" id="goal-row"><span class="flabel">盖几章</span><div class="seg" data-for="goal"><button type="button" data-v="1">1</button><button type="button" data-v="2" class="on">2</button><button type="button" data-v="3">3</button><button type="button" data-v="4">4</button></div></div>
         <div class="srow"><span class="flabel">地图</span><div class="seg" data-for="map"><button type="button" data-v="fixed" class="on">雪湖</button><button type="button" data-v="sakura">樱花</button><button type="button" data-v="random">每局打乱</button></div></div>
         <div class="srow"><span class="flabel">没钱了</span><div class="seg" data-for="broke"><button type="button" data-v="out" class="on">出局</button><button type="button" data-v="rest">歇 3 轮再回来</button></div></div>
-        <div class="srow"><span class="flabel">座位</span><div class="seg" data-for="seats"><button type="button" data-v="2">2</button><button type="button" data-v="3">3</button><button type="button" data-v="4" class="on">4</button><button type="button" data-v="5">5</button><button type="button" data-v="6">6</button></div></div>
+        <div id="seats-row" class="srow hidden"><span class="flabel">座位</span><div class="seg" data-for="seats"><button type="button" data-v="2">2</button><button type="button" data-v="3">3</button><button type="button" data-v="4" class="on">4</button><button type="button" data-v="5">5</button><button type="button" data-v="6">6</button></div></div>
         <div class="srow"><span class="flabel">机器人</span><div class="seg multi" id="bot-picks">
           <button type="button" class="pick" data-bot="steady" title="留钱再买">稳稳</button>
           <button type="button" class="pick" data-bot="greedy" title="见地就买">贪贪</button>
           <button type="button" class="pick" data-bot="random" title="随手乱来">骰骰</button>
         </div></div>
         <div class="srow"><span class="flabel">角色池</span><div class="seg" data-for="allRoles"><button type="button" data-v="0" class="on">按各自收藏</button><button type="button" data-v="1">全角色开放</button></div></div>
-        <div class="srow"><label class="flabel" for="myname">名字</label><input id="myname" value="" placeholder="请输入名字" maxlength="24"></div>
+        <div class="srow" id="name-row"><label class="flabel" for="myname">名字</label><input id="myname" value="" placeholder="请输入名字" maxlength="24"></div>
         <input type="hidden" id="mode" value="classic"><input type="hidden" id="rounds" value="30"><input type="hidden" id="goal" value="2">
-        <input type="hidden" id="map" value="fixed"><input type="hidden" id="broke" value="out"><input type="hidden" id="seats" value="4"><input type="hidden" id="bots" value=""><input type="hidden" id="allRoles" value="0">
+        <input type="hidden" id="map" value="fixed"><input type="hidden" id="broke" value="out"><input type="hidden" id="seats" value="4"><input type="hidden" id="allRoles" value="0">
       </div>
-      <p class="bot-tip">机器人：稳稳留钱再买，贪贪见地就买，骰骰随手乱来。不选就空着座等人和 AI。</p>
-      <div class="actions-2">
-        <button id="create-join" class="primary">开桌并入座</button>
-        <button id="create-watch">只看 AI 打一局</button>
-      </div>
+      <p id="bot-tip" class="bot-tip"></p>
+      <p id="lobby-error" role="alert" class="error hidden"></p>
+      <button id="create" class="primary">开桌并入座</button>
     </div>
   </section>
 
@@ -60,6 +64,7 @@
     <div class="topbar">
       <button id="back" class="ghost round" aria-label="回到房间列表">‹</button>
       <span class="titles"><span id="room-title"></span><span id="room-status"></span></span>
+      <button type="button" id="speed" class="ghost hidden">快进 ×6</button>
       <button id="guide" class="ghost">📖 图鉴</button>
     </div>
     <div class="layout">
