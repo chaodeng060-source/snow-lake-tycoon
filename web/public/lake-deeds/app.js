@@ -82,7 +82,7 @@ const roleIconHtml = (id, cls = 'avatar') => {
   if (!role && !SNOW_ROLE_ART.has(id)) return undefined;
   const glyph = escapeHtml(roleMarkGlyph(role, id));
   if (curMap === 'sakura') {
-    if (SAKURA_ART.has(`role-${id}`)) return img(`role-${id}`, cls);
+    if (SNOW_ROLE_ART.has(id) || SAKURA_ART.has(`role-${id}`)) return img(`role-${id}`, cls);
     return `<span class="role-mark">${glyph}</span>`;
   }
   if (SNOW_ROLE_ART.has(id)) return img(`role-${id}`, cls);

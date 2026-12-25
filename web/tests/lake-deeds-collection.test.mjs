@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import test from 'node:test';
+import {runInNewContext} from 'node:vm';
 import assert from 'node:assert/strict';
 import {ROLES} from '../../games/lake-deeds/engine.mjs';
 import {
@@ -133,6 +134,26 @@ test('all 14 role webp portraits exist without real-money phrasing', () => {
     .map(name => fs.readFileSync(path.join(publicDir, name), 'utf8'))
     .join('\n');
   assert.doesNotMatch(copy, /真钱|充值|氪金|人民币|RMB/);
+});
+
+test('sakura players show portraits for all 14 roles, preferring map-specific art', () => {
+  const dir = new URL('../public/lake-deeds/', import.meta.url);
+  const app = fs.readFileSync(new URL('app.js', dir), 'utf8');
+  // Run the actual art helpers without booting the lobby or opening a room.
+  const helpers = app.slice(app.indexOf('let curMap ='), app.indexOf('const ROLE_ICON ='));
+  const icon = runInNewContext(helpers + "\ncurMap = 'sakura'; roleIconHtml", {
+    meta: {roles: ROLES}, roleMarkGlyph, escapeHtml: String,
+  });
+  assert.equal(Object.keys(ROLES).length, 14);
+  for (const id of Object.keys(ROLES)) {
+    const file = `role-${id}.webp`;
+    const src = fs.existsSync(new URL('art/sakura/' + file, dir)) ? 'art/sakura/' + file : 'art/' + file;
+    const html = icon(id);
+    assert.match(html, /^<img /, id);
+    assert.doesNotMatch(html, /role-mark/, id);
+    assert.ok(html.includes(`src="${src}"`), id);
+    assert.ok(fs.existsSync(new URL(src, dir)), id);
+  }
 });
 
 test('carousel helpers handle filtering, bounds, page labels, and swipe decisions', () => {
